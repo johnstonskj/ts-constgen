@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+
+NODE_TYPES='node-types.json'
+# GRAMMAR='grammar.json'
+
+BINDING_DIR=${BINDING_DIR:-bindings}
+JSON_DIR=${JSON_DIR:-src}
+NODE_TYPES_FILE="${JSON_DIR}/${NODE_TYPES}"
+
+VISIBILITY=${VISIBILITY:-pub}
+
+function node_name_constants {
+    local language="${1}"
+    shift
+    readarray -t names < <(echo "$@")
+
+    echo "// ---------------------------------------------------------------------------"
+    echo "// Node name constants"
+    echo "// ---------------------------------------------------------------------------"
+    echo ""
+
+    if [[ "${language}" == "rust" ]]; then
+        for name in "${names[@]}"; do
+            uc_name=$(echo "${name}" | tr '[:lower:]' '[:upper:]')
+            echo "/// This constant holds the string name of the grammar node \`${name}\`."
+            echo "${VISIBILITY} const NODE_${uc_name}: &str = \"${name}\";"
+            echo ""
+        done
+    fi
+}
+
+function field_name_constants {
+    local language="${1}"
+    shift
+    readarray -t names < <(echo "$@")
+
+    echo ""
+    echo "// ---------------------------------------------------------------------------"
+    echo "// Field name constants"
+    echo "// ---------------------------------------------------------------------------"
+    echo ""
+
+    if [[ "${language}" == "rust" ]]; then
+        for name in "${names[@]}"; do
+            uc_name=$(echo "${name}" | tr '[:lower:]' '[:upper:]')
+            echo "/// This constant holds the string name of the grammar field \`${name}\`."
+            echo "${VISIBILITY} const FIELD_${uc_name}: &str = \"${name}\";"
+            echo ""
+        done
+    fi
+}
+
+function other_token_constants {
+    local language="${1}"
+    shift
+    readarray -t values < <(echo "$@")
+
+    echo ""
+    echo "// ---------------------------------------------------------------------------"
+    echo "// Other Tokens"
+    echo "// ---------------------------------------------------------------------------"
+    echo ""
+
+    echo "/// This array contains all non-named rules in the grammar."
+    echo "/// These are typically terminal tokens such as reserved names, built-in"
+    echo "/// types, values, and punctuation strings."
+    if [[ "${language}" == "rust" ]]; then
+        echo "${VISIBILITY} const OTHER_TOKENS: [&str;${#values[@]}] = ["
+        for token in "${values[@]}"; do
+            echo "    \"${token}\","
+        done
+        echo "];"
+    fi
+    echo ""
+}
+
+function grammar_constants {
+    local language=$1
+    local file_name=$2
+
+    if [[ -f "${NODE_TYPES_FILE}" ]]; then
+        JQCMD='jq --raw-output'
+
+        exec 9> "${file_name}"
+
+        node_name_query=".[] | select( .named == true ) | .type | @sh"
+        node_names=$(< "${NODE_TYPES_FILE}" ${JQCMD} "${node_name_query}" | tr -d \')
+        node_name_constants "${language}" "${node_names[@]}" >&9
+
+        field_name_query=". | map(if .fields != null then .fields | keys else [] end)
+                        | flatten | unique | .[] | @sh"
+        field_names=$(< "${NODE_TYPES_FILE}" ${JQCMD} "${field_name_query}" | tr -d \')
+        field_name_constants "${language}" "${field_names}" >&9
+
+        other_token_query=".[] | select( .named == false ) | .type | @sh"
+        other_tokens=$(< "${NODE_TYPES_FILE}" ${JQCMD} "${other_token_query}" | tr -d \')
+        other_token_constants "${language}" "${other_tokens[@]}" >&9
+
+        exec 9>&-
+
+    else
+        echo "No grammar.json in src/"
+    fi
+}
+
+grammar_constants 'rust' "${BINDING_DIR}/rust/grammar.rs"
