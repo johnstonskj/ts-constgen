@@ -99,7 +99,9 @@ function grammar_constants {
         exec 9>&-
 
     else
-        echo "No grammar.json in src/"
+        echo "Error: No grammar.json in src/"
+        echo "└─ Help: did you run 'tree-sitter generate'?"
+        exit 1
     fi
 }
 
